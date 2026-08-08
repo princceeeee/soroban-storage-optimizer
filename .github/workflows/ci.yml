@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry & build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build
+        run: cargo build --locked --release
+
+      - name: Unit tests
+        run: cargo test --locked --release
+
+      - name: Smoke test -- analyzer detects the anti-pattern
+        run: |
+          set -euo pipefail
+          cp fixtures/vault_before.rs /tmp/smoke_vault.rs
+
+          # `check` exits non-zero when it finds anything, so allow that here
+          # while asserting the specific pattern we care about was reported.
+          set +e
+          OUTPUT=$(./target/release/soroban-storage-optimizer check /tmp/smoke_vault.rs)
+          set -e
+          echo "$OUTPUT"
+          echo "$OUTPUT" | grep -q "wrong-storage-type" \
+            || (echo "::error::expected wrong-storage-type finding in the unfixed fixture" && exit 1)
+
+      - name: Smoke test -- fixer resolves the anti-pattern end-to-end
+        run: |
+          set -euo pipefail
+          cp fixtures/vault_before.rs /tmp/smoke_vault.rs
+          ./target/release/soroban-storage-optimizer fix /tmp/smoke_vault.rs --apply
+
+          set +e
+          OUTPUT=$(./target/release/soroban-storage-optimizer check /tmp/smoke_vault.rs)
+          set -e
+          echo "$OUTPUT"
+          echo "$OUTPUT" | grep -q "wrong-storage-type" \
+            && (echo "::error::wrong-storage-type finding still present after fix --apply" && exit 1)
+          echo "no wrong-storage-type findings remain after fix -- OK"
+
+      - name: Regression check -- committed demo patch still matches current fixer output
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/regression && cd /tmp/regression
+          cp "$GITHUB_WORKSPACE/fixtures/vault_before.rs" vault.rs
+          cp "$GITHUB_WORKSPACE/fixtures/vault_fix.patch" fix.patch
+          patch -p1 < fix.patch
+          diff -u vault.rs "$GITHUB_WORKSPACE/fixtures/vault_after.rs" \
+            && echo "committed vault_fix.patch reproduces fixtures/vault_after.rs -- OK"
+

@@ -1,0 +1,43 @@
+--- a/vault.rs
++++ b/vault.rs
+@@ -1,6 +1,12 @@
+ #![no_std]
+ use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Vec};
+ 
++// Added by soroban-storage-optimizer: TTL tuning constants for the
++// persistent-storage conversion below. Tune these to your contract's actual
++// access patterns -- see https://developers.stellar.org/docs/build/guides/storage
++const PERSISTENT_BUMP_AMOUNT: u32 = 518_400; // ~30 days at 5s ledger close time
++const PERSISTENT_LIFETIME_THRESHOLD: u32 = 501_120; // extend once < ~29 days remain
++
+ #[contracttype]
+ #[derive(Clone)]
+ pub enum DataKey {
+@@ -32,11 +38,12 @@
+ 
+         let current: i128 = env
+             .storage()
+-            .instance()
++            .persistent()
+             .get(&DataKey::Balance(user.clone()))
+             .unwrap_or(0);
+         let updated = current + amount;
+-        env.storage().instance().set(&DataKey::Balance(user.clone()), &updated);
++        env.storage().persistent().set(&DataKey::Balance(user.clone()), &updated);
++        env.storage().persistent().extend_ttl(&DataKey::Balance(user.clone()), PERSISTENT_LIFETIME_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
+ 
+         let total: i128 = env.storage().instance().get(&DataKey::TotalDeposits).unwrap_or(0);
+         env.storage().instance().set(&DataKey::TotalDeposits, &(total + amount));
+@@ -53,10 +60,10 @@
+     }
+ 
+     pub fn get_balance(env: Env, user: Address) -> i128 {
+-        env.storage().instance().get(&DataKey::Balance(user)).unwrap_or(0)
++        env.storage().persistent().get(&DataKey::Balance(user)).unwrap_or(0)
+     }
+ 
+     pub fn has_account(env: Env, user: Address) -> bool {
+-        env.storage().instance().has(&DataKey::Balance(user))
++        env.storage().persistent().has(&DataKey::Balance(user))
+     }
+ }

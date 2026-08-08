@@ -1,0 +1,23 @@
+[package]
+name = "soroban-storage-optimizer"
+version = "0.1.0"
+edition = "2021"
+description = "Analyzes Soroban contract storage code for cost anti-patterns and generates concrete, reviewable fixes as unified diffs."
+license = "MIT"
+repository = "https://github.com/coolhillblack/soroban-storage-optimizer"
+readme = "README.md"
+
+[[bin]]
+name = "soroban-storage-optimizer"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "=4.4.18", features = ["derive"] }
+regex = "1"
+similar = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+
+[profile.release]
+opt-level = 2
